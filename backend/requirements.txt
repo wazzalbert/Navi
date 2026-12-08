@@ -1,0 +1,4 @@
+fastapi>=0.115,<1
+# The OpenAI SDK also provides the documented compatible client for Groq.
+openai>=1.66,<3
+uvicorn[standard]>=0.34,<1
