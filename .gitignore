@@ -2,11 +2,30 @@
 .gradle/
 local.properties
 .idea/
-build/
+**/build/
 captures/
 .externalNativeBuild/
 .cxx/
+.kotlin/
+.vscode/
 *.apk
 *.aab
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+secrets.properties
+keystore.properties
+secrets/
+google-services.json
+
+# OS-generated files
+.DS_Store
+Thumbs.db
