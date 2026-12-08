@@ -2,7 +2,7 @@
 
 NAVI 2.0 is a native Android app built with Kotlin. The main screen uses Jetpack Compose and Material 3 for a dark navy dashboard and Beranda/Chat navigation. The existing home-screen widget, boot sequence, saved operator name, and network status are retained.
 
-The Chat screen currently keeps messages locally and updates the widget's last-message preview. It does not connect to an AI service or any chat backend.
+The Chat screen sends messages through the NAVI FastAPI backend to the OpenAI Responses API. Chat history is stored locally in app-private preferences; the backend does not keep conversation state. The OpenAI API key belongs only in the backend host's environment variables and is never included in the Android app.
 
 ## Build requirements
 
@@ -53,14 +53,42 @@ The widget reads local state and does not run an AI process. Android restores th
 
 ## Permissions and data
 
-The app requests `ACCESS_NETWORK_STATE` to display online/offline status. It does not currently request `INTERNET` or `RECORD_AUDIO`. The saved name, core status, and latest message are stored locally with `SharedPreferences`.
+The app requests `ACCESS_NETWORK_STATE` to display online/offline status and `INTERNET` to call the HTTPS NAVI backend. It does not request `RECORD_AUDIO`. The saved name, core status, latest message, and a bounded chat history (up to 40 messages) are stored in app-private `SharedPreferences`. Android backup is disabled. The app sends at most the latest 20 messages per request; backend validation limits each message, total history size, and response length.
+
+## NAVI AI backend
+
+The FastAPI service is in `backend/`. It accepts `POST /v1/chat`, validates and rate-limits requests, then calls the OpenAI Responses API. Provider errors are returned as safe user-facing messages; logs include only the provider error class and never log API keys or conversation text. The in-memory rate limit is per backend process, so use a shared rate-limit store before scaling to multiple instances.
+
+### Deploy to Render
+
+1. Push this repository to a Git provider and create a Render Blueprint from it, using the root `render.yaml` file. The Blueprint creates a web service from the `backend/` directory and uses `/health` as its health check.
+2. In the Render service environment settings, add `OPENAI_API_KEY` as a secret. Add or keep `OPENAI_MODEL` set to a model enabled for your OpenAI API project. The repository contains only a blank key entry in `backend/.env.example`; never put a real key there or in Git.
+3. Deploy the service and copy its real HTTPS service address from Render. No deployment address is checked into this repository.
+4. In GitHub repository **Settings → Secrets and variables → Actions → Variables**, add `NAVI_BACKEND_URL` with that HTTPS address. This is a public service address, not a credential. The Android workflow uses the variable to configure the APK. For a local build, pass the same address as `NAVI_BACKEND_URL` or `-PnaviBackendUrl=...` to Gradle.
+5. Build and install the debug APK, open Chat, and send a short test message. Chat remains unavailable until a real backend URL is configured and the Render service has a valid key and model configuration.
+
+The Android app has no shared secret for authenticating to the backend. The basic IP rate limit and strict request limits reduce accidental or simple abuse but are not per-user quotas. Monitor API usage and configure appropriate project spending controls.
+
+### Run backend tests locally
+
+```sh
+cd backend
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+Tests use mocked OpenAI Responses API calls and do not require an API key or send real messages.
 
 ## Project layout
 
 ```text
 app/src/main/java/com/navi/assistant/
   data/NaviState.kt             local name, status, and latest-message state
+  data/ChatMessage.kt           bounded local chat message model
   network/NetworkManager.kt     connectivity status
+  network/ChatRepository.kt     HTTPS request to NAVI backend
   ui/MainActivity.kt            activity host and existing app actions
   ui/NaviComposeApp.kt          Compose theme, dashboard, and Chat navigation
   ui/ChatActivity.kt            widget-compatible entry point to Compose Chat
@@ -70,4 +98,6 @@ app/src/main/java/com/navi/assistant/
 app/src/main/res/                retained layouts, widget, icons, theme, and assets
 gradle/wrapper/                  Gradle Wrapper scripts, JAR, and checksum settings
 .github/workflows/               Android debug APK workflow
+backend/                         FastAPI service and mocked unit tests
+render.yaml                      Render Blueprint for backend deployment
 ```

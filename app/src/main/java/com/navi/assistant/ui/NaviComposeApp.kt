@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,6 +35,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -45,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.navi.assistant.data.ChatMessage
+import com.navi.assistant.data.NaviState
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -98,9 +102,14 @@ internal fun NaviApp(
     networkOnline: Boolean,
     coreStatusLabel: String,
     lastMessage: String,
+    chatMessages: List<ChatMessage>,
+    chatIsSending: Boolean,
+    chatError: String?,
     onSaveName: (String) -> Pair<String, String>,
     onPinWidget: () -> String,
     onSendMessage: (String) -> Unit,
+    onRetryChat: () -> Unit,
+    onDismissChatError: () -> Unit,
 ) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
@@ -159,7 +168,14 @@ internal fun NaviApp(
                     )
                 }
                 composable(MainActivity.ROUTE_CHAT) {
-                    ChatScreen(onSendMessage = onSendMessage)
+                    ChatScreen(
+                        messages = chatMessages,
+                        isSending = chatIsSending,
+                        errorMessage = chatError,
+                        onSendMessage = onSendMessage,
+                        onRetry = onRetryChat,
+                        onDismissError = onDismissChatError,
+                    )
                 }
             }
         }
@@ -313,19 +329,30 @@ private fun DashboardScreen(
 }
 
 @Composable
-private fun ChatScreen(onSendMessage: (String) -> Unit) {
+private fun ChatScreen(
+    messages: List<ChatMessage>,
+    isSending: Boolean,
+    errorMessage: String?,
+    onSendMessage: (String) -> Unit,
+    onRetry: () -> Unit,
+    onDismissError: () -> Unit,
+) {
     var draft by rememberSaveable { mutableStateOf("") }
-    var messages by rememberSaveable {
-        mutableStateOf(listOf("Halo! Saya NAVI. Apa yang ingin Anda lakukan hari ini?"))
+    val listState = rememberLazyListState()
+    val visibleMessages = messages.ifEmpty {
+        listOf(ChatMessage(ChatMessage.ASSISTANT, "Halo! Saya NAVI. Apa yang ingin Anda lakukan hari ini?"))
     }
 
     fun sendMessage() {
         val clean = draft.trim()
-        if (clean.isNotEmpty()) {
-            messages = messages + clean
+        if (clean.isNotEmpty() && !isSending) {
             onSendMessage(clean)
             draft = ""
         }
+    }
+
+    LaunchedEffect(visibleMessages.size, isSending) {
+        if (visibleMessages.isNotEmpty()) listState.animateScrollToItem(visibleMessages.lastIndex)
     }
 
     Column(
@@ -339,25 +366,56 @@ private fun ChatScreen(onSendMessage: (String) -> Unit) {
         Text("Percakapan", color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.headlineMedium)
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 16.dp),
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(messages) { message ->
+            items(visibleMessages) { message ->
                 Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
-                    Text(message, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(16.dp))
+                    Text(
+                        text = message.content,
+                        color = if (message.role == ChatMessage.USER) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        modifier = Modifier.padding(16.dp),
+                    )
                 }
             }
+            if (isSending) {
+                item {
+                    Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
+                        Text("NAVI sedang berpikir…", color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(16.dp))
+                    }
+                }
+            }
+        }
+        if (errorMessage != null) {
+            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Text(errorMessage, color = MaterialTheme.colorScheme.tertiary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = onRetry, enabled = !isSending) { Text("Coba lagi") }
+                        TextButton(onClick = onDismissError) { Text("Tutup") }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = draft,
-                onValueChange = { draft = it },
+                onValueChange = { draft = it.take(NaviState.MAX_CHAT_MESSAGE_LENGTH) },
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("Tulis pesan…", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Send),
                 keyboardActions = KeyboardActions(onSend = { sendMessage() }),
                 singleLine = true,
+                enabled = !isSending,
             )
-            Button(onClick = { sendMessage() }, modifier = Modifier.alignByBaseline()) { Text("Kirim") }
+            Button(onClick = { sendMessage() }, enabled = !isSending, modifier = Modifier.alignByBaseline()) {
+                Text(if (isSending) "…" else "Kirim")
+            }
         }
     }
 }

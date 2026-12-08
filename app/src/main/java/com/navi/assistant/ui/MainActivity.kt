@@ -10,12 +10,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
+import com.navi.assistant.BuildConfig
 import com.navi.assistant.R
+import com.navi.assistant.data.ChatMessage
 import com.navi.assistant.data.CoreStatus
 import com.navi.assistant.data.NaviState
+import com.navi.assistant.network.ChatApiException
+import com.navi.assistant.network.ChatRepository
 import com.navi.assistant.network.NetworkManager
 import com.navi.assistant.widget.NaviWidget
 import com.navi.assistant.widget.WidgetRenderer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
@@ -25,8 +32,12 @@ class MainActivity : AppCompatActivity() {
     private var userName by mutableStateOf("")
     private var lastMessage by mutableStateOf("")
     private var coreStatus by mutableStateOf(CoreStatus.STANDBY)
+    private var chatMessages by mutableStateOf<List<ChatMessage>>(emptyList())
+    private var chatIsSending by mutableStateOf(false)
+    private var chatError by mutableStateOf<String?>(null)
 
     private lateinit var bootLines: List<String>
+    private lateinit var chatRepository: ChatRepository
     private var animateBoot = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,6 +48,8 @@ class MainActivity : AppCompatActivity() {
         userName = if (NaviState.hasUserName(this)) NaviState.getUserName(this) else ""
         lastMessage = NaviState.getLastMessage(this, getString(R.string.widget_default_message))
         coreStatus = NaviState.getCoreStatus(this)
+        chatMessages = NaviState.getChatHistory(this)
+        chatRepository = ChatRepository(BuildConfig.NAVI_BACKEND_URL)
         bootLines = buildBootLines()
         animateBoot = savedInstanceState == null && !animationsDisabled()
 
@@ -52,7 +65,12 @@ class MainActivity : AppCompatActivity() {
                 lastMessage = lastMessage,
                 onSaveName = ::saveName,
                 onPinWidget = ::requestPinWidget,
-                onSendMessage = ::saveLastMessage,
+                chatMessages = chatMessages,
+                chatIsSending = chatIsSending,
+                chatError = chatError,
+                onSendMessage = ::sendChatMessage,
+                onRetryChat = ::retryChatMessage,
+                onDismissChatError = { chatError = null },
             )
         }
     }
@@ -109,6 +127,45 @@ class MainActivity : AppCompatActivity() {
         NaviState.setLastMessage(this, message)
         lastMessage = NaviState.getLastMessage(this, getString(R.string.widget_default_message))
         WidgetRenderer.refreshAll(this)
+    }
+
+    private fun sendChatMessage(rawMessage: String) {
+        val cleanMessage = rawMessage.trim().take(NaviState.MAX_CHAT_MESSAGE_LENGTH)
+        if (cleanMessage.isBlank() || chatIsSending) return
+        chatMessages = NaviState.appendChatMessage(this, ChatMessage(ChatMessage.USER, cleanMessage))
+        chatError = null
+        saveLastMessage(cleanMessage)
+        requestChatResponse()
+    }
+
+    private fun retryChatMessage() {
+        if (chatIsSending || chatMessages.lastOrNull()?.role != ChatMessage.USER) return
+        chatError = null
+        requestChatResponse()
+    }
+
+    private fun requestChatResponse() {
+        if (chatIsSending) return
+        chatIsSending = true
+        val recentMessages = chatMessages.takeLast(20)
+        lifecycleScope.launch {
+            try {
+                val reply = chatRepository.send(recentMessages)
+                chatMessages = NaviState.appendChatMessage(
+                    this@MainActivity,
+                    ChatMessage(ChatMessage.ASSISTANT, reply),
+                )
+                saveLastMessage(reply)
+            } catch (exception: ChatApiException) {
+                chatError = exception.message ?: getString(R.string.chat_error_generic)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                chatError = getString(R.string.chat_error_generic)
+            } finally {
+                chatIsSending = false
+            }
+        }
     }
 
     companion object {

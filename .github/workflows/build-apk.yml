@@ -29,6 +29,8 @@ jobs:
           packages: 'platforms;android-36 build-tools;35.0.0'
 
       - name: Build debug APK
+        env:
+          NAVI_BACKEND_URL: ${{ vars.NAVI_BACKEND_URL }}
         run: ./gradlew --no-daemon assembleDebug --stacktrace
 
       - uses: actions/upload-artifact@v4

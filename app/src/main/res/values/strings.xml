@@ -47,4 +47,5 @@
     <string name="chat_title">NAVI // LINK</string>
     <string name="chat_placeholder">Modul percakapan belum aktif.\nInput teks dibuat di Tahap 2; suara, memori, dan AI menyusul.</string>
     <string name="chat_back_button">[ KEMBALI ]</string>
+    <string name="chat_error_generic">NAVI tidak dapat memproses pesan. Periksa koneksi lalu coba lagi.</string>
 </resources>
