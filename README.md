@@ -2,7 +2,7 @@
 
 NAVI 2.0 is a native Android app built with Kotlin. The main screen uses Jetpack Compose and Material 3 for a dark navy dashboard and Beranda/Chat navigation. The existing home-screen widget, boot sequence, saved operator name, and network status are retained.
 
-The Chat screen sends messages through the NAVI FastAPI backend to the OpenAI Responses API. Chat history is stored locally in app-private preferences; the backend does not keep conversation state. The OpenAI API key belongs only in the backend host's environment variables and is never included in the Android app.
+The Chat screen sends messages through the NAVI FastAPI backend to an AI provider. Groq is the default provider; OpenAI can be selected through backend environment configuration. Chat history is stored locally in app-private preferences; the backend does not keep conversation state. Provider API keys belong only in the backend host's environment variables and are never included in the Android app.
 
 ## Build requirements
 
@@ -57,12 +57,14 @@ The app requests `ACCESS_NETWORK_STATE` to display online/offline status and `IN
 
 ## NAVI AI backend
 
-The FastAPI service is in `backend/`. It accepts `POST /v1/chat`, validates and rate-limits requests, then calls the OpenAI Responses API. Provider errors are returned as safe user-facing messages; logs include only the provider error class and never log API keys or conversation text. The in-memory rate limit is per backend process, so use a shared rate-limit store before scaling to multiple instances.
+The FastAPI service is in `backend/`. It accepts `POST /v1/chat`, validates and rate-limits requests, then calls the selected provider through a small `AIProvider` abstraction. Groq is the default and uses the OpenAI Python SDK with Groq's OpenAI-compatible Responses API; OpenAI uses its standard Responses API endpoint. Provider errors are returned as safe user-facing messages; logs include only provider name and error class, never API keys or conversation text. The in-memory rate limit is per backend process, so use a shared rate-limit store before scaling to multiple instances.
+
+Groq documents its Responses API as beta and does not support the `store` parameter, so the Groq adapter omits it while OpenAI requests use `store=false`. The default Groq model is `openai/gpt-oss-120b`; change it with `GROQ_MODEL` if needed. See [Groq OpenAI compatibility](https://console.groq.com/docs/openai), [Groq Responses API](https://console.groq.com/docs/responses-api), and [Groq supported models](https://console.groq.com/docs/models).
 
 ### Deploy to Render
 
 1. Push this repository to a Git provider and create a Render Blueprint from it, using the root `render.yaml` file. The Blueprint creates a web service from the `backend/` directory and uses `/health` as its health check.
-2. In the Render service environment settings, add `OPENAI_API_KEY` as a secret. Add or keep `OPENAI_MODEL` set to a model enabled for your OpenAI API project. The repository contains only a blank key entry in `backend/.env.example`; never put a real key there or in Git.
+2. Keep `AI_PROVIDER=groq` and add `GROQ_API_KEY` as a secret in the Render service environment. `GROQ_MODEL` defaults to `openai/gpt-oss-120b`. To use OpenAI instead, set `AI_PROVIDER=openai`, add `OPENAI_API_KEY` as a secret, and set `OPENAI_MODEL` to a model enabled for your OpenAI API project. Only the selected provider's key is needed. The repository's `backend/.env.example` contains blank key values; never put a real key there or in Git.
 3. Deploy the service and copy its real HTTPS service address from Render. No deployment address is checked into this repository.
 4. In GitHub repository **Settings → Secrets and variables → Actions → Variables**, add `NAVI_BACKEND_URL` with that HTTPS address. This is a public service address, not a credential. The Android workflow uses the variable to configure the APK. For a local build, pass the same address as `NAVI_BACKEND_URL` or `-PnaviBackendUrl=...` to Gradle.
 5. Build and install the debug APK, open Chat, and send a short test message. Chat remains unavailable until a real backend URL is configured and the Render service has a valid key and model configuration.
@@ -79,7 +81,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-Tests use mocked OpenAI Responses API calls and do not require an API key or send real messages.
+Tests mock both Groq and OpenAI Responses API calls and do not require an API key or send real messages.
 
 ## Project layout
 
