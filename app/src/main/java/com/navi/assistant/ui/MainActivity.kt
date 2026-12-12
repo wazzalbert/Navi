@@ -85,7 +85,15 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         networkOnline = NetworkManager.isOnline(this)
-        coreStatus = NaviState.getCoreStatus(this)
+        val storedCoreStatus = NaviState.getCoreStatus(this)
+        coreStatus = if (networkOnline && storedCoreStatus != CoreStatus.BUSY) {
+            CoreStatus.ONLINE_LINK
+        } else if (!networkOnline) {
+            CoreStatus.OFFLINE_LOCAL
+        } else {
+            storedCoreStatus
+        }
+        NaviState.setCoreStatus(this, coreStatus)
         lastMessage = NaviState.getLastMessage(this, getString(R.string.widget_default_message))
         userName = if (NaviState.hasUserName(this)) NaviState.getUserName(this) else ""
         WidgetRenderer.refreshAll(this)
@@ -135,12 +143,14 @@ class MainActivity : AppCompatActivity() {
         chatMessages = NaviState.appendChatMessage(this, ChatMessage(ChatMessage.USER, cleanMessage))
         chatError = null
         saveLastMessage(cleanMessage)
+        setCoreStatus(CoreStatus.BUSY)
         requestChatResponse()
     }
 
     private fun retryChatMessage() {
         if (chatIsSending || chatMessages.lastOrNull()?.role != ChatMessage.USER) return
         chatError = null
+        setCoreStatus(CoreStatus.BUSY)
         requestChatResponse()
     }
 
@@ -156,16 +166,25 @@ class MainActivity : AppCompatActivity() {
                     ChatMessage(ChatMessage.ASSISTANT, reply),
                 )
                 saveLastMessage(reply)
+                setCoreStatus(CoreStatus.ONLINE_LINK)
             } catch (exception: ChatApiException) {
                 chatError = exception.message ?: getString(R.string.chat_error_generic)
+                setCoreStatus(CoreStatus.OFFLINE_LOCAL)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 chatError = getString(R.string.chat_error_generic)
+                setCoreStatus(CoreStatus.OFFLINE_LOCAL)
             } finally {
                 chatIsSending = false
             }
         }
+    }
+
+    private fun setCoreStatus(status: CoreStatus) {
+        coreStatus = status
+        NaviState.setCoreStatus(this, status)
+        WidgetRenderer.refreshAll(this)
     }
 
     companion object {
