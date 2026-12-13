@@ -1,20 +1,20 @@
 package com.navi.assistant.ui
 
+import android.content.Intent
 import android.os.Bundle
-import android.widget.Button
 import androidx.appcompat.app.AppCompatActivity
-import com.navi.assistant.R
 
-/**
- * Layar percakapan. Pada Tahap 1 hanya kerangka yang bisa dibuka dari widget;
- * input teks dan riwayat dibuat di Tahap 2.
- */
+/** Keeps the widget's existing entry point while routing into the Compose chat screen. */
 class ChatActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_chat)
-        findViewById<android.view.View>(R.id.chat_root).applySystemBarPadding()
-        findViewById<Button>(R.id.chat_back_button).setOnClickListener { finish() }
+        startActivity(
+            Intent(this, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_START_DESTINATION, MainActivity.ROUTE_CHAT)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            },
+        )
+        finish()
     }
 }

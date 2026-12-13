@@ -2,6 +2,9 @@ package com.navi.assistant.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 
 /** Status AI Core yang ditampilkan di widget. */
 enum class CoreStatus(val label: String) {
@@ -20,10 +23,13 @@ object NaviState {
     private const val KEY_USER_NAME = "user_name"
     private const val KEY_LAST_MESSAGE = "last_message"
     private const val KEY_CORE_STATUS = "core_status"
+    private const val KEY_CHAT_HISTORY = "chat_history"
 
     const val DEFAULT_USER_NAME = "OPERATOR"
     const val MAX_NAME_LENGTH = 24
     const val MAX_MESSAGE_LENGTH = 160
+    const val MAX_CHAT_MESSAGE_LENGTH = 4_000
+    const val MAX_CHAT_HISTORY_MESSAGES = 40
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -55,6 +61,47 @@ object NaviState {
     fun setLastMessage(context: Context, message: String) {
         val clean = message.replace('\n', ' ').trim().take(MAX_MESSAGE_LENGTH)
         prefs(context).edit().putString(KEY_LAST_MESSAGE, clean).apply()
+    }
+
+    fun getChatHistory(context: Context): List<ChatMessage> {
+        val encoded = prefs(context).getString(KEY_CHAT_HISTORY, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(encoded)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val role = item.optString("role")
+                    val content = item.optString("content").take(MAX_CHAT_MESSAGE_LENGTH)
+                    if (role in setOf(ChatMessage.USER, ChatMessage.ASSISTANT) && content.isNotBlank()) {
+                        add(ChatMessage(role, content))
+                    }
+                }
+            }.takeLast(MAX_CHAT_HISTORY_MESSAGES)
+        } catch (_: JSONException) {
+            emptyList()
+        }
+    }
+
+    fun appendChatMessage(context: Context, message: ChatMessage): List<ChatMessage> {
+        require(message.role == ChatMessage.USER || message.role == ChatMessage.ASSISTANT)
+        val clean = message.content
+            .filter { it == '\n' || it == '\t' || !it.isISOControl() }
+            .trim()
+            .take(MAX_CHAT_MESSAGE_LENGTH)
+        if (clean.isBlank()) return getChatHistory(context)
+
+        val history = (getChatHistory(context) + message.copy(content = clean))
+            .takeLast(MAX_CHAT_HISTORY_MESSAGES)
+        val array = JSONArray()
+        history.forEach { entry ->
+            array.put(
+                JSONObject()
+                    .put("role", entry.role)
+                    .put("content", entry.content),
+            )
+        }
+        prefs(context).edit().putString(KEY_CHAT_HISTORY, array.toString()).apply()
+        return history
     }
 
     fun getCoreStatus(context: Context): CoreStatus {
